@@ -187,3 +187,15 @@ Pacote instalado: `google-adk==2.2.0`. Resolve sem conflito junto do pin existen
 A única forma de pausa confirmada como correta e segura para sobreviver a um restart de processo é a do spike da Task 1: um nó que só faz `yield RequestInput(...)` e nada mais, com `rerun_on_resume=False` (o padrão), cuja saída na retomada é diretamente a resposta desembrulhada — e um nó **separado**, depois dele no grafo, que recebe essa resposta como `node_input` fresco. Esse nó seguinte precisa reobter sozinho qualquer dado de que precise (não pode vir "de carona" pela pausa).
 
 **Decisão adotada:** a admissão com sensíveis foi dividida em duas funções puras e testáveis — `executar_admissao_fase1(...)` (política + provisiona não sensíveis, devolve `email`/`sensiveis`/`tem_sensivel`) e `executar_admissao_fase2(pedido_id, email, sensiveis, aprovado)` (conclui depois da decisão). A amarração real com o `RequestInput`/retomada do ADK — incluindo como a Fase 2 reobtém `email`/`sensiveis` depois da pausa (via a trilha/pedidos persistidos em SQLite, não via `ctx.state`) — é responsabilidade do grafo (Task 10) e da API (Task 11), não deste módulo.
+
+## Confirmado/revisto na Task 10 (grafo raiz)
+
+**Mais uma peça confirmada:** um nó que só pausa (`yield RequestInput(...)`, sem nada depois) e é também o nó **terminal** do grafo não produz nenhum evento externo visível na retomada (o `run_async` da retomada devolve zero eventos) — mesmo a pausa tendo sido respondida corretamente. É preciso um nó **a mais** depois dele, mesmo que só repasse o valor (`async def no_repassar(node_input): yield node_input`), para que a resposta da retomada apareça como um evento de saída que o chamador consiga ler. Confirmado com `node_input` chegando como `dict` corretamente desembrulhado (`{"aprovado": False}`) no nó de repasse.
+
+**Também confirmado:** `input_schema` não é aceito como argumento do decorador `@node(...)` nem do construtor de `FunctionNode`; a forma que funciona é construir o nó normalmente e depois atribuir `no.input_schema = dict` (o campo existe na classe, só não é parâmetro do construtor). Com isso, basta mandar texto JSON como `new_message` que o nó recebe um `dict` já parseado como `node_input`.
+
+**Não existe mais um "grafo raiz" único com roteador interno para admissão/desligamento.** Dado que só a aprovação de sensíveis precisa de pausa real do ADK, `esteira/fluxo/grafo.py` expõe dois grafos pequenos:
+- `montar_grafo_extracao(times, cargos) -> Workflow`: `START -> agente_extrator -> validar` (sem pausa; reusado também para a resposta de `dado_faltante`, que vira uma nova chamada de texto combinado, não uma retomada de pausa).
+- `montar_grafo_aprovacao() -> Workflow`: `START -> pausa de aprovação -> repassar` (a única pausa real).
+
+Desligamento (`nos_desligamento.executar_desligamento`) e as duas fases da admissão (`nos_admissao.executar_admissao_fase1/fase2`) são chamados como funções Python puras diretamente pela API (Task 11) — não entram no grafo ADK, porque não envolvem o modelo e (fora a aprovação) não pausam.
