@@ -34,6 +34,35 @@ def test_obter_pedido_inexistente_retorna_none(db_pedidos):
     assert pedidos.obter_pedido("nao-existe") is None
 
 
+def test_pendencia_publica_esconde_campos_internos(db_pedidos):
+    pedidos.criar_pedido("p5", "s5")
+    pedidos.abrir_pendencia(
+        "p5",
+        {
+            "id": "q1",
+            "tipo": "aprovacao",
+            "mensagem": "...",
+            "gestor": {"nome": "Sofia Arantes"},
+            "_interrupt_id": "abc-123",
+            "_email": "beatriz.nunes@nimbus.dev",
+        },
+    )
+    pendencia_publica = pedidos.obter_pedido("p5")["pendencia"]
+    assert pendencia_publica["gestor"] == {"nome": "Sofia Arantes"}
+    assert "_interrupt_id" not in pendencia_publica
+    assert "_email" not in pendencia_publica
+
+    pendencia_interna = pedidos.obter_pendencia_interna("p5", "q1")
+    assert pendencia_interna["_interrupt_id"] == "abc-123"
+    assert pendencia_interna["_email"] == "beatriz.nunes@nimbus.dev"
+    assert pendencia_interna["gestor"] == {"nome": "Sofia Arantes"}
+
+
+def test_obter_pendencia_interna_inexistente_retorna_none(db_pedidos):
+    pedidos.criar_pedido("p6", "s6")
+    assert pedidos.obter_pendencia_interna("p6", "nao-existe") is None
+
+
 def test_pedido_sobrevive_a_reabertura_da_conexao(tmp_path):
     caminho = tmp_path / "esteira.db"
     pedidos.inicializar(caminho)

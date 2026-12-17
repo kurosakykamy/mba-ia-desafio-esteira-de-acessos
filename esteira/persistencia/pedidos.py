@@ -120,11 +120,12 @@ def obter_pedido(pedido_id: str) -> dict[str, Any] | None:
     pendencia = None
     if pendencia_linha is not None:
         pendencia_id, tipo, mensagem, extra_json = pendencia_linha
+        extra = json.loads(extra_json or "{}")
         pendencia = {
             "id": pendencia_id,
             "tipo": tipo,
             "mensagem": mensagem,
-            **json.loads(extra_json or "{}"),
+            **{k: v for k, v in extra.items() if not k.startswith("_")},
         }
 
     return {
@@ -133,4 +134,24 @@ def obter_pedido(pedido_id: str) -> dict[str, Any] | None:
         "pendencia": pendencia,
         "pedido": json.loads(pedido_json) if pedido_json else None,
         "acessos": json.loads(acessos_json) if acessos_json else None,
+    }
+
+
+def obter_pendencia_interna(pedido_id: str, pendencia_id: str) -> dict[str, Any] | None:
+    """Devolve a pendência com todos os campos, inclusive os internos
+    (prefixo `_`), independente de já ter sido respondida — uso interno da
+    API para retomar o ADK depois da decisão, nunca exposto pelo contrato."""
+    conexao = _conexao_ativa()
+    linha = conexao.execute(
+        "SELECT tipo, mensagem, extra_json FROM pendencias WHERE pedido_id = ? AND pendencia_id = ?",
+        (pedido_id, pendencia_id),
+    ).fetchone()
+    if linha is None:
+        return None
+    tipo, mensagem, extra_json = linha
+    return {
+        "id": pendencia_id,
+        "tipo": tipo,
+        "mensagem": mensagem,
+        **json.loads(extra_json or "{}"),
     }
