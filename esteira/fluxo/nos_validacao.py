@@ -2,10 +2,16 @@
 um valor chutado pelo modelo. Dado ausente ou inexistente no diretório gera
 uma pergunta ao RH, sem criar nada."""
 
+import unicodedata
 from dataclasses import dataclass
 
 from esteira import diretorio
 from esteira.esquemas import PedidoExtraido
+
+
+def _normalizar(texto: str) -> str:
+    decomposto = unicodedata.normalize("NFKD", texto.strip().casefold())
+    return "".join(c for c in decomposto if not unicodedata.combining(c))
 
 
 @dataclass
@@ -43,13 +49,22 @@ async def _validar_admissao(pedido: PedidoExtraido) -> ResultadoValidacao:
         return PrecisaPerguntar(f"Qual é o nível de {pedido.pessoa}?")
 
     cargos = await diretorio.listar_cargos()
-    cargos_validos = {c["id"] for c in cargos["cargos"]}
-    if pedido.cargo not in cargos_validos:
+    cargo_procurado = _normalizar(pedido.cargo)
+    cargo_resolvido = next(
+        (c["id"] for c in cargos["cargos"] if cargo_procurado in (_normalizar(c["id"]), _normalizar(c["nome"]))),
+        None,
+    )
+    if cargo_resolvido is None:
         return PrecisaPerguntar(f'O cargo "{pedido.cargo}" não existe. Qual é o cargo de {pedido.pessoa}?')
-    if pedido.nivel not in cargos["niveis"]:
+
+    nivel_procurado = _normalizar(pedido.nivel)
+    nivel_resolvido = next((n for n in cargos["niveis"] if _normalizar(n) == nivel_procurado), None)
+    if nivel_resolvido is None:
         return PrecisaPerguntar(f'O nível "{pedido.nivel}" não existe. Qual é o nível de {pedido.pessoa}?')
 
-    pedido_resolvido = pedido.model_copy(update={"time": time["id"]})
+    pedido_resolvido = pedido.model_copy(
+        update={"time": time["id"], "cargo": cargo_resolvido, "nivel": nivel_resolvido}
+    )
     return Valido(pedido_resolvido)
 
 

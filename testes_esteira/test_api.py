@@ -54,6 +54,9 @@ def test_responder_pendencia_duas_vezes_e_409_na_segunda(cliente_api, pedido_agu
     )
     assert segunda.status_code == 409
 
+    etapas = [item["etapa"] for item in cliente_api.get(f"/pedidos/{pedido_id}/trilha").json()]
+    assert "decisao_gestor" in etapas
+
 
 def test_post_pedidos_devolve_201_com_cinco_campos(cliente_api):
     resposta = cliente_api.post(

@@ -26,11 +26,18 @@ POST /pedidos, POST /pedidos/{id}/respostas
 
 **`no_validar`** (`esteira/fluxo/grafo.py:22`, lógica em `esteira/fluxo/nos_validacao.py:validar`) — nó de código, sem modelo. Confere o pedido extraído contra o diretório real via MCP (time/cargo/nível existem? colaborador do desligamento está ativo?) e devolve `Valido` ou `PrecisaPerguntar`. Não há pausa de ADK aqui: quando falta ou não existe um dado, `esteira/api.py` cria a própria pendência `dado_faltante` e devolve `aguardando_resposta`; a resposta do RH vira um novo texto combinado, reprocessado do zero por este mesmo grafo (não é retomada de pausa).
 
-**Política e provisionamento** (`esteira/politica.py`, `esteira/fluxo/nos_admissao.py`, `esteira/fluxo/nos_desligamento.py`) — funções Python puras, chamadas direto por `esteira/api.py`, sem passar pelo ADK. Calculam o conjunto de acessos, separam os sensíveis e disparam os quatro sistemas em paralelo. Não pausam (exceto a aprovação, abaixo) e não envolvem o modelo, então não precisam ser nós de grafo.
+**Política e provisionamento** (`esteira/politica.py`, `esteira/fluxo/nos_admissao.py`, `esteira/fluxo/nos_desligamento.py`) — funções Python puras, chamadas direto por `esteira/api.py`, sem passar pelo ADK. Calculam o conjunto de acessos, separam os sensíveis e disparam os quatro sistemas em paralelo com `asyncio.gather` (`nos_admissao.py:57`). O spike da Task 1 confirmou que `@node(parallel_worker=True)` também dá concorrência real dentro do grafo — a escolha de deixar o fan-out fora dele foi deliberada, não por falta de alternativa: `provisionar()` é chamada direto nos testes (`test_nos_admissao.py`) sem precisar de `Runner`/sessão ao redor, e nenhuma das quatro chamadas pausa ou envolve o modelo, então não ganham nada por estarem dentro de um grafo ADK. O requisito observável da Garantia 4 — "os quatro sistemas em paralelo, com intervalos que se sobrepõem no registro" — é sobre o comportamento em runtime, que `asyncio.gather` entrega igual a um nó de grafo, e está verificado abaixo.
 
 **`no_pausa_aprovacao` → `no_repassar_aprovacao`** (`esteira/fluxo/grafo.py:41-55`) — a única pausa real do ADK. O primeiro nó só constrói e `yield`a a `RequestInput` (nomeando o gestor, listando os sensíveis); o segundo só repassa a resposta retomada como saída do grafo. Confirmado que um nó que pausa e é também o nó terminal não produz nenhum evento externo na retomada — por isso o repasse é obrigatório, não cosmético.
 
 **`esteira/api.py`** — a única camada que decide o que fazer com cada resultado: abre/consulta pendências (`esteira/persistencia/pedidos.py`), grava a trilha (`esteira/persistencia/trilha.py`), inicia e retoma as duas sessões de ADK por pedido (uma por grafo, mesmo `pedido_id` como `session_id`) e mapeia tudo para o contrato HTTP.
+
+### Limitações do framework encontradas
+
+- **Pausa de nó único não preserva dado nenhum na retomada**: ver o primeiro parágrafo desta seção. É a limitação mais cara encontrada; a solução foi nunca depender de `ctx.state` nem de `rerun_on_resume=True` através de uma pausa, e sempre reobter o que for preciso da nossa própria persistência (`pedidos.py`/`trilha.py`) depois da retomada.
+- **Parâmetro de nó de função**: `@node` só entrega o valor bruto vindo do nó anterior a um parâmetro literalmente chamado `node_input`; qualquer outro nome é procurado em `ctx.state` e lança `ValueError` se ausente.
+- **`gemini-2.5-flash` (sugestão original) e `gemini-3-flash-preview`** pararam de responder durante o próprio desenvolvimento — o primeiro com `404` ("no longer available to new users"), o segundo batendo no limite diário do nível gratuito (`429 RESOURCE_EXHAUSTED`, 20 pedidos/dia). `MODELO_EXTRACAO` (`.env`) é trocável por isso; o modelo usado nesta entrega é `gemini-flash-lite-latest`. Veja a seção "Como rodar" antes de validar.
+- **`503` transitório do Gemini** ("experiencing high demand") acontece mesmo fora do limite diário; `esteira/api.py:76` (`_rodar_com_retry_de_modelo`) retenta até 3 vezes com backoff antes de desistir.
 
 ## Garantias
 
@@ -74,13 +81,6 @@ Duas fontes, deliberadamente redundantes (o enunciado avisa que a saída de um a
 - `esteira/plugins/trilha_plugin.py:TrilhaPlugin` — hook `on_event_callback` do ADK, registrado em cada `App` construída por `esteira/api.py`, grava um evento por nó do grafo.
 
 Tudo persiste em `esteira/persistencia/trilha.py` (SQLite), lido por `GET /pedidos/{id}/trilha` (`esteira/api.py:220`).
-
-## Limitações do framework encontradas
-
-- **`gemini-2.5-flash` (sugestão original) e `gemini-3-flash-preview`** pararam de responder durante o próprio desenvolvimento — o primeiro com `404` ("no longer available to new users"), o segundo batendo no limite diário do nível gratuito (`429 RESOURCE_EXHAUSTED`, 20 pedidos/dia). `MODELO_EXTRACAO` (`.env`) é trocável por isso; o modelo usado nesta entrega é `gemini-flash-lite-latest`. Veja a seção "Como rodar" antes de validar.
-- **`503` transitório do Gemini** ("experiencing high demand") acontece mesmo fora do limite diário; `esteira/api.py:76` (`_rodar_com_retry_de_modelo`) retenta até 3 vezes com backoff antes de desistir.
-- **Pausa de nó único não preserva dado nenhum na retomada**: ver o primeiro parágrafo de "Arquitetura". É a limitação mais cara encontrada; a solução foi nunca depender de `ctx.state` nem de `rerun_on_resume=True` através de uma pausa, e sempre reobter o que for preciso da nossa própria persistência (`pedidos.py`/`trilha.py`) depois da retomada.
-- **Parâmetro de nó de função**: `@node` só entrega o valor bruto vindo do nó anterior a um parâmetro literalmente chamado `node_input`; qualquer outro nome é procurado em `ctx.state` e lança `ValueError` se ausente.
 
 ## Como rodar
 

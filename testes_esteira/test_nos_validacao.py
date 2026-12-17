@@ -52,6 +52,20 @@ async def test_admissao_completa_e_valida(monkeypatch):
     assert resultado.pedido.time == "risco"
 
 
+async def test_admissao_com_cargo_pelo_nome_e_valida(monkeypatch):
+    # Achado da revisão final: o diretório publica nome e id (consultar_time
+    # já é tolerante a nome/acento), mas cargo/nível eram comparados só pelo
+    # id exato — "Engenheiro de software" (o nome real, do jeito que o
+    # próprio diretório o devolve) caía como PrecisaPerguntar.
+    monkeypatch.setattr(diretorio, "consultar_time", fake_retorna_dados)
+    monkeypatch.setattr(diretorio, "listar_cargos", fake_listar_cargos)
+    pedido = PedidoExtraido(tipo="admissao", pessoa="Carla Mendes", time="risco", cargo="Engenheiro de Software", nivel="Pleno")
+    resultado = await validar(pedido)
+    assert isinstance(resultado, Valido)
+    assert resultado.pedido.cargo == "engenheiro-de-software"
+    assert resultado.pedido.nivel == "pleno"
+
+
 async def test_admissao_com_cargo_inexistente_pede_de_novo(monkeypatch):
     monkeypatch.setattr(diretorio, "consultar_time", fake_retorna_dados)
     monkeypatch.setattr(diretorio, "listar_cargos", fake_listar_cargos)

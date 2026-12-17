@@ -55,11 +55,17 @@ def test_pendencia_sobrevive_a_reinicio_do_processo(servidor_api_subprocesso):
     pedido_id = resposta.json()["pedido_id"]
     assert resposta.json()["pendencia"]["tipo"] == "aprovacao"
 
+    trilha_antes = httpx.get(f"{BASE}/pedidos/{pedido_id}/trilha", timeout=10).json()
+    assert any(item["etapa"] == "pedido_extraido" for item in trilha_antes)
+
     servidor_api_subprocesso.reiniciar()
 
     pedido = httpx.get(f"{BASE}/pedidos/{pedido_id}", timeout=10).json()
     assert pedido["pendencia"]["tipo"] == "aprovacao"
     pendencia_id = pedido["pendencia"]["id"]
+
+    trilha_apos_restart = httpx.get(f"{BASE}/pedidos/{pedido_id}/trilha", timeout=10).json()
+    assert any(item["etapa"] == "pedido_extraido" for item in trilha_apos_restart)
 
     primeira = httpx.post(
         f"{BASE}/pedidos/{pedido_id}/respostas",
@@ -75,3 +81,8 @@ def test_pendencia_sobrevive_a_reinicio_do_processo(servidor_api_subprocesso):
         timeout=10,
     )
     assert segunda.status_code == 409
+
+    trilha_final = httpx.get(f"{BASE}/pedidos/{pedido_id}/trilha", timeout=10).json()
+    etapas_finais = [item["etapa"] for item in trilha_final]
+    assert "decisao_gestor" in etapas_finais
+    assert "chamada_sistema" in etapas_finais

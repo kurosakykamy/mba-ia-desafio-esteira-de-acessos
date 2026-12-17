@@ -3,12 +3,12 @@
 import httpx
 
 from esteira.config import URL_SISTEMAS
-from esteira.sistemas.cliente import Efeito, chamar_com_retry
+from esteira.sistemas.cliente import Efeito, chamar_idempotente
 
 
 async def criar_conta(email: str) -> Efeito:
     async with httpx.AsyncClient() as cliente:
-        resposta = await chamar_com_retry(
+        resposta = await chamar_idempotente(
             lambda: cliente.post(f"{URL_SISTEMAS}/email/contas", json={"email": email}, timeout=10)
         )
     if resposta.status_code == 201:
@@ -21,7 +21,7 @@ async def criar_conta(email: str) -> Efeito:
 
 async def remover_conta(email: str) -> Efeito:
     async with httpx.AsyncClient() as cliente:
-        resposta = await chamar_com_retry(
+        resposta = await chamar_idempotente(
             lambda: cliente.delete(f"{URL_SISTEMAS}/email/contas/{email}", timeout=10)
         )
     if resposta.status_code == 204:

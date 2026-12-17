@@ -6,7 +6,7 @@ modo `grava_e_falha`, que já aplicou o efeito antes de responder erro."""
 import httpx
 
 from esteira.config import URL_SISTEMAS
-from esteira.sistemas.cliente import Efeito, chamar_com_retry
+from esteira.sistemas.cliente import Efeito, chamar_com_retry, chamar_idempotente
 
 TENTATIVAS_ATRIBUIR = 3
 
@@ -55,7 +55,7 @@ async def remover_atribuicoes(email: str, papel: str) -> Efeito:
     async with httpx.AsyncClient() as cliente:
         for atribuicao in alvos:
             id_atribuicao = atribuicao["id"]
-            resposta = await chamar_com_retry(
+            resposta = await chamar_idempotente(
                 lambda id_atribuicao=id_atribuicao: cliente.delete(
                     f"{URL_SISTEMAS}/nuvem/papeis/{id_atribuicao}", timeout=10
                 )

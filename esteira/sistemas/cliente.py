@@ -41,3 +41,19 @@ async def chamar_com_retry(
 
     assert resposta is not None
     return resposta
+
+
+async def chamar_idempotente(
+    fn: Callable[[], Awaitable[httpx.Response]], tentativas: int = 5, tentativas_504: int = 3
+) -> httpx.Response:
+    """Para escritas seguras de repetir ao pé da letra — `PUT` idempotente,
+    `POST` que responde `409` em duplicata, ou `POST` com `Idempotency-Key`
+    estável. Um `504` do modo `grava_e_falha` já aplicou o efeito, mas repetir
+    a mesma chamada aqui não cria um recurso a mais (ao contrário da nuvem,
+    que não tem nenhuma dessas defesas e por isso nunca usa este helper)."""
+    resposta = await chamar_com_retry(fn, tentativas)
+    tentativa = 1
+    while resposta.status_code == 504 and tentativa < tentativas_504:
+        resposta = await chamar_com_retry(fn, tentativas)
+        tentativa += 1
+    return resposta

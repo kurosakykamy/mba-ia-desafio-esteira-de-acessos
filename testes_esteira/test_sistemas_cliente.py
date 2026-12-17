@@ -2,6 +2,7 @@ import httpx
 
 from esteira.config import URL_SISTEMAS
 from esteira.sistemas import chat, email, github, nuvem
+from esteira.sistemas.cliente import chamar_idempotente
 
 
 async def admin_configurar_falhas(corpo: dict) -> None:
@@ -55,6 +56,38 @@ async def test_remover_atribuicoes_remove_todas_ocorrencias(nimbus_sistemas):
     await raw_post_nuvem("carla.mendes@nimbus.dev", "risco-leitura")
     assert await nuvem.remover_atribuicoes("carla.mendes@nimbus.dev", "risco-leitura") == "removido"
     assert await nuvem.listar_papeis("carla.mendes@nimbus.dev") == []
+
+
+async def test_chamar_idempotente_repete_apos_504():
+    respostas = iter(
+        [httpx.Response(504, json={"erro": "tempo esgotado"}), httpx.Response(201, json={"ok": True})]
+    )
+
+    async def fn():
+        return next(respostas)
+
+    resposta = await chamar_idempotente(fn)
+    assert resposta.status_code == 201
+
+
+async def test_criar_conta_sobrevive_a_grava_e_falha(nimbus_sistemas):
+    await admin_configurar_falhas({"email": {"modo": "grava_e_falha", "vezes": 1}})
+    assert await email.criar_conta("carla.mendes@nimbus.dev") in ("criado", "ja_existia")
+    assert "carla.mendes@nimbus.dev" in await email.listar_contas()
+
+
+async def test_adicionar_membro_github_sobrevive_a_grava_e_falha(nimbus_sistemas):
+    await admin_configurar_falhas({"github": {"modo": "grava_e_falha", "vezes": 1}})
+    assert await github.adicionar_membro("risco", "carla.mendes@nimbus.dev") in ("criado", "ja_existia")
+    assert "carla.mendes@nimbus.dev" in await github.listar_membros("risco")
+
+
+async def test_chat_sobrevive_a_grava_e_falha_sem_duplicar(nimbus_sistemas):
+    await admin_configurar_falhas({"chat": {"modo": "grava_e_falha", "vezes": 1}})
+    chave = chat.chave_idempotencia("pedido-504", "risco", "carla.mendes@nimbus.dev")
+    assert await chat.adicionar_membro("risco", "carla.mendes@nimbus.dev", chave) in ("criado", "ja_existia")
+    registros = await chat.listar_membros("risco")
+    assert len(registros) == 1
 
 
 async def test_nenhuma_chamada_deste_arquivo_tem_efeito_duplicado(nimbus_sistemas):
