@@ -142,3 +142,27 @@ Comando de execução: `uv run python -m esteira`.
 2. Testes de integração contra os sistemas simulados (sem LLM) provando ausência de `duplicado` sob falha.
 3. Script `scripts/avaliador.py` automatizando os 12 passos do enunciado contra a API real.
 4. Ensaio geral em clone limpo do fork.
+
+## Confirmado no spike (Task 1)
+
+Pacote instalado: `google-adk==2.2.0`. Resolve sem conflito junto do pin existente `mcp>=1.20,<2` (o `mcp` subiu para `1.30.x` dentro da faixa `<2`, sem precisar afrouxar o pin que serve `nimbus/diretorio_mcp.py`).
+
+**Import paths confirmados** (a API pública real difere do que a documentação externa do ADK 2.x genérico sugeria — os nomes abaixo são os que existem de fato em `google-adk==2.2.0`):
+
+- `from google.adk.workflow import node, Workflow, JoinNode, START, Edge` — `Workflow(name=..., edges=[("START", node_a, node_b, ...)])`, onde cada elemento do chain pode ser uma tupla (fan-out/fan-in) ou um dict `{valor_da_rota: node}` (roteamento condicional).
+- `from google.adk.events.request_input import RequestInput` (também re-exportado em `google.adk.events`). Construtor: `RequestInput(interrupt_id=..., message=..., payload=..., response_schema=...)`. Um nó assíncrono faz `yield RequestInput(...)` para pausar o próprio ramo.
+- `from google.adk.apps.app import App` — `App(name=..., root_agent=workflow_ou_llm_agent, resumability_config=...)`.
+- `from google.adk.runners import Runner` — `Runner(app=app, session_service=...)`, com `runner.run_async(user_id=..., session_id=..., new_message=types.Content(...))`.
+- `from google.adk.sessions.sqlite_session_service import SqliteSessionService` — **substitui** o `DatabaseSessionService("sqlite+aiosqlite:///...")` previsto no design original. `SqliteSessionService(db_path="var/esteira.db")` usa só `aiosqlite` (dependência já adicionada), sem precisar do extra `sqlalchemy`. Confirmado por teste manual: uma segunda instância apontando para o mesmo arquivo recarrega a mesma sessão por id (equivalente a sobreviver a um restart do processo).
+
+**Ruling:** a Task 5 usa `SqliteSessionService`, não `DatabaseSessionService`, revertendo essa escolha do design original. Custo se estiver errado: troca de uma linha de import e do construtor em `esteira/persistencia/sessoes.py`; nenhum outro código depende do tipo concreto do serviço de sessão.
+
+**Fan-out paralelo:** não é `ctx.run_node(..., use_sub_branch=True)` + `asyncio.gather` manual (como a doc pública genérica sugeria). É `@node(parallel_worker=True)` sobre uma função com um único parâmetro `node_input`: o framework automaticamente trata uma lista de entrada como um item por ramo paralelo, rodando cada um via `ctx.run_node(..., use_sub_branch=True)` internamente e esperando com `asyncio.wait(..., FIRST_COMPLETED)`. Confirmado no spike: 4 chamadas com `inicio`/`fim` idênticos (`inicio=192945.046 fim=192945.343` nas quatro), provando concorrência real, não fila.
+
+**Gotcha de binding de parâmetros (vale para todo nó de função daqui para frente):** o padrão de `@node` é `parameter_binding='state'`. Um parâmetro nomeado (ex.: `item`) é procurado em `ctx.state`, **não** no valor de entrada do nó — e falha com `ValueError` se ausente. Para receber o valor bruto que vem do nó anterior, o parâmetro **precisa se chamar exatamente `node_input`**. Isso vale para todas as funções em `esteira/fluxo/*` e `esteira/agente/*`.
+
+**Pausa e retomada confirmadas ponta a ponta:**
+- A pausa aparece como um evento com `event.content.parts[].function_call.name == "adk_request_input"` e `.id == interrupt_id`, com os argumentos (`payload`, `message`, `response_schema`) em `function_call.args`.
+- Para retomar fora do `adk web`: chamar `runner.run_async` de novo, na mesma sessão, com `new_message=types.Content(role="user", parts=[types.Part(function_response=types.FunctionResponse(id=interrupt_id, name="adk_request_input", response={...}))])`. O `invocation_id` é resolvido automaticamente a partir da função-resposta — não precisa ser rastreado manualmolte pela aplicação.
+- Confirmado que a execução **continua pelo grafo** depois do nó retomado: um nó colocado após o nó de pausa (`step_d`) executou de fato após o resume, recebendo o valor da resposta já desembrulhado (`{"result": "ok"}` chega como `"ok"`), e seu resultado apareceu como um novo evento com `output` preenchido. Isso confirma que o nó de aprovação sensível (Task 8) pode ser seguido por um nó de provisionamento que só roda após a aprovação.
+- Ramos irmãos a uma pausa seguem adiante: no spike, as 4 execuções paralelas de `step_b` já haviam terminado antes da pausa de `step_c` (pausa sequencial depois do join), então o teste direto de "irmão continua rodando enquanto outro pausa" fica para a Task 8, que tem um nó de aprovação em paralelo com nós não sensíveis já concluídos por desenho.
