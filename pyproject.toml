@@ -35,3 +35,6 @@ module-root = ""
 [tool.pytest.ini_options]
 testpaths = ["testes", "testes_esteira"]
 asyncio_mode = "auto"
+markers = [
+    "integration: exercises the real services and a real LLM call (slow; needs GOOGLE_API_KEY)",
+]

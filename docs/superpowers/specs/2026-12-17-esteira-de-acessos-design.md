@@ -199,3 +199,11 @@ A única forma de pausa confirmada como correta e segura para sobreviver a um re
 - `montar_grafo_aprovacao() -> Workflow`: `START -> pausa de aprovação -> repassar` (a única pausa real).
 
 Desligamento (`nos_desligamento.executar_desligamento`) e as duas fases da admissão (`nos_admissao.executar_admissao_fase1/fase2`) são chamados como funções Python puras diretamente pela API (Task 11) — não entram no grafo ADK, porque não envolvem o modelo e (fora a aprovação) não pausam.
+
+## Confirmado na Task 11 (API) — a cota diária mordeu de verdade
+
+Exatamente como a dica final do enunciado avisa, a cota gratuita por modelo mordeu durante o próprio desenvolvimento: depois de várias rodadas da suíte chamando o modelo real (Tasks 6, 8, 10 e 11), `gemini-3-flash-preview` bateu no limite diário do nível gratuito (`generativelanguage.googleapis.com/generate_content_free_tier_requests`, limite 20/dia para esse modelo) e passou a responder `429 RESOURCE_EXHAUSTED` — um erro **diferente** do `503` transitório tratado com retentativa em `api._rodar_com_retry_de_modelo` (`429` por cota diária não se resolve com retentativa dentro do mesmo dia).
+
+**Ação tomada:** trocado `MODELO_EXTRACAO` (em `.env` e no default de `esteira/config.py`) de `gemini-3-flash-preview` para `gemini-flash-lite-latest` — um alias para um modelo "lite" diferente, com cota própria (a cota é por modelo exato, não compartilhada) e mais folgada para desenvolvimento iterativo. Reconfirmado com os mesmos três pedidos de teste do Task 6/8 que a extração continua correta (inclusive `time: null` quando o texto não diz o time). Depois da troca, a suíte inteira (59 testes, incluindo os de integração com o modelo real) passou.
+
+**Para a entrega final:** seguindo a própria dica do enunciado ("vale usar um modelo para desenvolver e outro para validar"), o README deve deixar claro que `MODELO_EXTRACAO` é trocável via `.env`, e recomendar medir a cota/latência do modelo escolhido antes da correção — o modelo usado durante todo este desenvolvimento (`gemini-flash-lite-latest`) pode já estar com cota reduzida no dia da avaliação.
