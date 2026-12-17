@@ -25,6 +25,7 @@ from esteira.fluxo.nos_admissao import executar_admissao_fase1, executar_admissa
 from esteira.fluxo.nos_desligamento import executar_desligamento
 from esteira.persistencia import pedidos, trilha
 from esteira.persistencia.sessoes import criar_servico_sessao
+from esteira.plugins.trilha_plugin import criar_plugin_trilha
 from esteira.politica import montar_email
 
 USER_ID = "rh"
@@ -95,7 +96,8 @@ async def _executar_extracao(pedido_id: str, texto: str) -> dict:
     times = await diretorio.listar_times()
     cargos = await diretorio.listar_cargos()
     workflow = montar_grafo_extracao(times, cargos)
-    runner = Runner(app=App(name=APP_EXTRACAO, root_agent=workflow), session_service=_obter_servico_sessao())
+    app_adk = App(name=APP_EXTRACAO, root_agent=workflow, plugins=[criar_plugin_trilha(pedido_id)])
+    runner = Runner(app=app_adk, session_service=_obter_servico_sessao())
     _, saida = await _rodar_com_retry_de_modelo(
         runner, pedido_id, types.Content(role="user", parts=[types.Part(text=texto)])
     )
@@ -105,7 +107,8 @@ async def _executar_extracao(pedido_id: str, texto: str) -> dict:
 async def _iniciar_aprovacao(pedido_id: str, time_id: str, sensiveis: dict) -> str:
     await _garantir_sessao(APP_APROVACAO, pedido_id)
     workflow = montar_grafo_aprovacao()
-    runner = Runner(app=App(name=APP_APROVACAO, root_agent=workflow), session_service=_obter_servico_sessao())
+    app_adk = App(name=APP_APROVACAO, root_agent=workflow, plugins=[criar_plugin_trilha(pedido_id)])
+    runner = Runner(app=app_adk, session_service=_obter_servico_sessao())
     texto = json.dumps({"time": time_id, "sensiveis": sensiveis})
     interrupt_id, _ = await _rodar_ate_pausa_ou_fim(
         runner, pedido_id, types.Content(role="user", parts=[types.Part(text=texto)])
@@ -116,7 +119,8 @@ async def _iniciar_aprovacao(pedido_id: str, time_id: str, sensiveis: dict) -> s
 async def _retomar_aprovacao(pedido_id: str, interrupt_id: str, aprovado: bool) -> None:
     await _garantir_sessao(APP_APROVACAO, pedido_id)
     workflow = montar_grafo_aprovacao()
-    runner = Runner(app=App(name=APP_APROVACAO, root_agent=workflow), session_service=_obter_servico_sessao())
+    app_adk = App(name=APP_APROVACAO, root_agent=workflow, plugins=[criar_plugin_trilha(pedido_id)])
+    runner = Runner(app=app_adk, session_service=_obter_servico_sessao())
     resposta = types.Content(
         role="user",
         parts=[
