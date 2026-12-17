@@ -41,3 +41,10 @@ async def remover_membro(canal: str, email: str) -> Efeito:
         return "removido"
     resposta.raise_for_status()
     raise RuntimeError(f"resposta inesperada ao remover membro do chat: {resposta.status_code}")
+
+
+async def listar_membros(canal: str) -> list[dict]:
+    async with httpx.AsyncClient() as cliente:
+        resposta = await cliente.get(f"{URL_SISTEMAS}/chat/canais/{canal}/membros", timeout=10)
+    resposta.raise_for_status()
+    return resposta.json()["registros"]

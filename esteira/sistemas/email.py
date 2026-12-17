@@ -30,3 +30,10 @@ async def remover_conta(email: str) -> Efeito:
         return "nao_encontrado"
     resposta.raise_for_status()
     raise RuntimeError(f"resposta inesperada ao remover conta: {resposta.status_code}")
+
+
+async def listar_contas() -> list[str]:
+    async with httpx.AsyncClient() as cliente:
+        resposta = await cliente.get(f"{URL_SISTEMAS}/email/contas", timeout=10)
+    resposta.raise_for_status()
+    return resposta.json()["contas"]

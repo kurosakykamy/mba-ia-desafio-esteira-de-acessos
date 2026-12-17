@@ -24,3 +24,10 @@ async def remover_membro(time: str, email: str) -> Efeito:
         return "removido"
     resposta.raise_for_status()
     raise RuntimeError(f"resposta inesperada ao remover membro github: {resposta.status_code}")
+
+
+async def listar_membros(time: str) -> list[str]:
+    async with httpx.AsyncClient() as cliente:
+        resposta = await cliente.get(f"{URL_SISTEMAS}/github/times/{time}/membros", timeout=10)
+    resposta.raise_for_status()
+    return resposta.json()["membros"]
