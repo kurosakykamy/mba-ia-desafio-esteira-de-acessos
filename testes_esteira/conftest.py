@@ -1,6 +1,6 @@
+import os
 import socket
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -57,3 +57,57 @@ def nimbus_sistemas_servico():
 def nimbus_sistemas(nimbus_sistemas_servico):
     httpx.post("http://localhost:8100/admin/reset", timeout=10).raise_for_status()
     yield
+
+
+@pytest.fixture
+def cliente_api(nimbus_sistemas, nimbus_diretorio, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from esteira import config
+    from esteira.persistencia import pedidos, trilha
+
+    monkeypatch.setattr(config, "CAMINHO_DB", tmp_path / "sessao.db")
+    pedidos.inicializar(tmp_path / "pedidos.db")
+    trilha.inicializar(tmp_path / "trilha.db")
+
+    import esteira.api as api_module
+
+    api_module._servico_sessao = None
+
+    return TestClient(api_module.app)
+
+
+class ServidorApiSubprocesso:
+    def __init__(self, env: dict):
+        self._env = env
+        self._processo: subprocess.Popen | None = None
+        self.subir()
+
+    def subir(self) -> None:
+        self._processo = subprocess.Popen(
+            ["uv", "run", "python", "-m", "esteira"],
+            cwd=RAIZ,
+            env=self._env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        _esperar_porta("127.0.0.1", 8000, tempo_limite=20.0)
+
+    def reiniciar(self) -> None:
+        self._processo.terminate()
+        self._processo.wait(timeout=10)
+        self.subir()
+
+    def encerrar(self) -> None:
+        if self._processo and self._processo.poll() is None:
+            self._processo.terminate()
+            self._processo.wait(timeout=10)
+
+
+@pytest.fixture
+def servidor_api_subprocesso(tmp_path, nimbus_sistemas, nimbus_diretorio):
+    env = os.environ.copy()
+    env["ESTEIRA_DB_PATH"] = str(tmp_path / "esteira.db")
+    servidor = ServidorApiSubprocesso(env)
+    yield servidor
+    servidor.encerrar()

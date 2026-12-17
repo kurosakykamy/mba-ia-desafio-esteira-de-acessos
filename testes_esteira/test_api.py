@@ -1,24 +1,6 @@
 import pytest
-from fastapi.testclient import TestClient
-
-from esteira.persistencia import pedidos, trilha
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture
-def cliente_api(nimbus_sistemas, nimbus_diretorio, tmp_path, monkeypatch):
-    from esteira import config
-
-    monkeypatch.setattr(config, "CAMINHO_DB", tmp_path / "sessao.db")
-    pedidos.inicializar(tmp_path / "pedidos.db")
-    trilha.inicializar(tmp_path / "trilha.db")
-
-    import esteira.api as api_module
-
-    api_module._servico_sessao = None
-
-    return TestClient(api_module.app)
 
 
 @pytest.fixture
